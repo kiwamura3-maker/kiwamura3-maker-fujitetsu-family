@@ -1,4 +1,4 @@
-import { attributes, cardById, friendById, levelFor, START_CARDS } from './data/catalog'
+import { attributes, cardById, friendById, levelFor } from './data/catalog'
 import { commonMissions, localMissions, nightInJapan, type Mission } from './data/missions'
 import { ALL_LINES, destinationOptions, hopCount, lines, reachable, stations, type Leg } from './data/rail'
 import { type Adventure, type Save, type Tile, walletTotals } from './state'
@@ -17,7 +17,12 @@ export function tileAt(a: Adventure, station: string, reveal = false): Tile {
   if (a.config.board === 'mystery' && !reveal) return 'mystery'
   if (a.effects.nuisance > 0 && hash(station, a.seed) % 5 === 0) return 'mystery'
   const seed = a.config.board === 'fixed' ? 0 : a.seed
-  return tiles[hash(station, seed) % tiles.length]
+  const roll = hash(station,seed)
+  if (a.config.board!=='fixed' && a.festival && roll%8===0) {
+    const themed: Tile[] = ['quest','plus','card','mystery','snack','friend','mystery']
+    return themed[a.festival]
+  }
+  return tiles[roll % tiles.length]
 }
 
 export const availableApproaches = (a: Adventure) => a.relaxed || a.returnMode ? ALL_LINES : a.config.lines
@@ -74,11 +79,11 @@ export function chooseMission(a: Adventure, s: Save, now: number, sample: (lengt
   excluded: string[] = [], category?: string, special?: number): Mission {
   const available = eligibleMissions(a,s,now,category,special)
   const unseen = available.filter(m => !excluded.includes(m.id))
-  const local = unseen.filter(m => m.station === a.station)
   const alreadyDone = new Set(a.journal.filter(entry => entry.kind === 'mission').map(entry => entry.key))
   const fresh = unseen.filter(m => !alreadyDone.has(m.id))
+  const local = fresh.filter(m => m.station === a.station)
   const rain = a.config.weather === 'rain' ? fresh.filter(m => m.category === '雨の日ミッション') : []
-  const options = category && !fresh.length ? fresh : local.length ? local : rain.length && sample(3) === 0 ? rain : fresh
+  const options = local.length ? local : rain.length && sample(3) === 0 ? rain : fresh
   const valid = options.length ? options : unseen.length ? unseen : eligibleMissions(a,s,now).filter(m => !excluded.includes(m.id))
   return valid[sample(valid.length)] ?? { id:'family-break', title:'いっしょに一休み', category:'家族協力',
     text:'安全な場所で一休み。今日見つけてうれしかったものを一つずつ話そう。', environment:'covered',
@@ -130,9 +135,13 @@ export function friendEvolution(id: string, s: Save) {
     { name:'マリンドラゴン', condition:'海辺の駅を3駅訪問', done:coastal >= 3 },
     { name:'バトルドラゴン', condition:'ボスに通算5勝', done:Object.values(s.bosses).reduce((a,b)=>a+b,0) >= 5 },
   ]
-  const branch = stage === 3 && [4,5,14,21,22,29].includes(Number(id.slice(1))) ? options.find(option => option.done) : undefined
+  const speciesBranches:Record<string,number[]> = {
+    f5:[1,3,4,5,0], f15:[2], f23:[4,1,3], f30:[0,5],
+  }
+  const branches = (speciesBranches[id] ?? []).map(index=>options[index])
+  const branch = stage === 3 ? branches.find(option=>option.done) : undefined
   return {
-    level, stage, branch, options, name:branch?.name ?? friend.forms[stage-1],
+    level, stage, branch, options:branches, name:branch?.name ?? friend.forms[stage-1],
     attack:friend.attack + Math.floor(level / 5), defense:friend.defense + Math.floor(level / 7),
     luck:friend.luck + Math.floor(owned.bond / 20),
   }
@@ -173,5 +182,3 @@ export function journeySummary(a: Adventure) {
 export function drawOdds(drawCount: number) {
   return (drawCount + 1) % 10 === 0 ? [0,78,18,4] : [70,23,6,1]
 }
-
-export const starterBadgeIds = [START_CARDS.length ? 'a2-0' : '', 'a3-0'].filter(Boolean)

@@ -1,8 +1,10 @@
-import { attributes, bossById, bosses, cardById, cards, chestNames, friendById, friends, levelFor, properties,
+import { attributes, bossById, bosses, cardById, chestNames, friendById, levelFor, properties,
   rarityNames, trainingItems, treasures, vehicles, xpFor } from './data/catalog'
-import { nightInJapan } from './data/missions'
+import { availableCards, availableFriends, japanSeason } from './data/availability'
+import { cashRewards, eventRules } from './data/economy'
+import { localMissions, nightInJapan } from './data/missions'
 import { ALL_LINES, WALK, hopCount, lineById, lines, reachable, stationName, stations, validPath, type Leg } from './data/rail'
-import { achievements, availableApproaches, cardUnavailable, cashRoom, chooseMission, currentParty, drawOdds,
+import { achievements, availableApproaches, cardUnavailable, cashRoom, chooseMission, currentParty, drawOdds, friendEvolution,
   festivals, minutesLeft, possibleGoals, shoppingBalance, tileAt, travelOptions } from './rules'
 import { configSchema, cutoffFor, eventLabels, HAND_LIMIT, MAX_WALLET, type Adventure, type Config,
   type EventType, type JournalKind, type Photo, type Profile, type Receipt, type Save, type StoredMission, walletTotals } from './state'
@@ -44,10 +46,6 @@ export function eligibleBosses(a: Adventure) {
   const maximum = a.config.age === 3 ? Math.max(2,a.config.difficulty) : Math.max(3,a.config.difficulty)
   return bosses.filter(boss => (!boss.station || boss.station === a.station) &&
     (boss.season === undefined || boss.season === a.season) && boss.difficulty <= maximum)
-}
-
-const baseEventWeights: Record<EventType,number> = {
-  quest:25,lucky:20,card:18,snack:15,mishap:15,rare:2,friend:2,local:1,seasonal:1,boss:1,
 }
 
 function weighted(weights: readonly number[], roll: number) {
@@ -136,14 +134,16 @@ export function applyAction(previous: Save, action: Action, clock: Clock = { now
     return `${friend.name}が なかまになった！`
   }
   const chest = (a:Adventure, enhanced = false) => {
-    const luck = currentParty(a,s).reduce((sum,id)=>sum+friendById[id].luck,0)
+    const luck = currentParty(a,s).reduce((sum,id)=>sum+(friendEvolution(id,s)?.luck ?? 0),0)
     const better = (enhanced ? 10 : 0) + Math.min(8,luck) + (a.festival === 3 ? 5 : 0)
     const tier = weighted([55-better,30,12+Math.floor(better*0.72),3+Math.ceil(better*0.28)],random())
     s.chests[tier] = add(s.chests[tier],1)
     return chestNames[tier]
   }
-  const randomCard = (rarity: number) => pick(cards.filter(card=>card.rarity===rarity)).id
-  const randomFriend = (rarity:number) => pick(friends.filter(friend=>friend.rarity===rarity)).id
+  const locationContext = (a:Adventure|null) => ({station:a?.station ?? s.last?.home ?? '藤沢',
+    season:a?.season ?? japanSeason(now),weather:a?.config.weather ?? s.last?.weather ?? 'any'})
+  const randomCard = (rarity:number,a:Adventure|null) => pick(availableCards(locationContext(a),rarity)).id
+  const randomFriend = (rarity:number,a:Adventure|null) => pick(availableFriends(locationContext(a),rarity)).id
   function stamp(a:Adventure, rewardArrival = true) {
     const record = s.stamps[a.station]
     s.stamps[a.station] = record ? { first:record.first,last:Math.max(record.last,now),count:add(record.count,1) }
@@ -151,7 +151,7 @@ export function applyAction(previous: Save, action: Action, clock: Clock = { now
     log(a,'station',`${stationName(a.station)}の駅スタンプ`,a.station)
     if (rewardArrival) {
       trainParty(a,10)
-      if (!record) reward(a,`arrive-${a.turn}`,50,'はじめての駅')
+      if (!record) reward(a,`arrive-${a.turn}`,cashRewards.newStation,'はじめての駅')
       funds(a,18)
     }
     for (const line of lines) {
@@ -159,18 +159,18 @@ export function applyAction(previous: Save, action: Action, clock: Clock = { now
       s.completedLines.push(line.id)
       funds(a,180)
       trainParty(a,90,5)
-      const item = addCard(randomCard(2),a)
+      const item = addCard(randomCard(2,a),a)
       log(a,'goal',`${line.name}コンプリート！ ${item}`)
       trophyTitles.push(`${line.name}コンプリート！`)
     }
   }
   function newEvent(a:Adventure, prior?:Adventure['event']): NonNullable<Adventure['event']> {
-    const entries = Object.entries(baseEventWeights) as [EventType,number][]
+    const entries = Object.entries(eventRules) as [EventType,(typeof eventRules)[EventType]][]
     const boosts: Partial<Record<ReturnType<typeof tileAt>,EventType>> =
       {plus:'lucky',minus:'mishap',card:'card',quest:'quest',shop:'card',friend:'friend',snack:'snack',mystery:'rare',goal:'lucky'}
     const festivalBoosts: EventType[] = ['quest','lucky','card','rare','snack','friend','mishap']
     const boosted = boosts[tileAt(a,a.station,true)]
-    const weights = entries.map(([type,weight]) => {
+    const weights = entries.map(([type,{weight}]) => {
       if ((type === prior?.type) ||
           (type === 'boss' && (!eligibleBosses(a).length || minutesLeft(a,now) < 15)) ||
           (type === 'local' && !eligibleLocal(a.station))) return 0
@@ -178,17 +178,16 @@ export function applyAction(previous: Save, action: Action, clock: Clock = { now
     })
     const type = a.turn === 1 && !prior ? 'quest' : entries[weighted(weights,random())][0]
     const mission = chooseMission(a,s,now,sample,prior?.seen)
-    const rewards: Partial<Record<EventType,number>> = {
-      lucky:200 + 50*sample(3),snack:100 + 50*sample(3),rare:500 + 100*sample(6),mishap:50,seasonal:80,local:50,
-    }
+    const rule = eventRules[type]
+    const eventReward = (rule.amount ?? 0) + (rule.step ?? 0) * sample(rule.variants ?? 1)
     return {
       type, mission, seen:[...(prior?.seen.slice(-199) ?? []),mission.id], claimed:false, missionDone:false, rollouts:(prior?.rollouts ?? -1) + 1,
-      reward:rewards[type] ?? 0,
+      reward:eventReward,
       pick:sample(0x100000000),
     }
   }
   function eligibleLocal(id:string) {
-    return ['湘南台','ゆめが丘','二俣川','西谷','新横浜','藤沢','江ノ島','湘南江の島','鎌倉','小田原','横浜','大船'].includes(id)
+    return localMissions.some(mission=>mission.station===id)
   }
   function setGoal(a:Adventure, preferred?:string) {
     const viable = possibleGoals(a,now)
@@ -213,7 +212,7 @@ export function applyAction(previous: Save, action: Action, clock: Clock = { now
       'この駅では今はバトルを始められません。')
     const boss = eligibleBosses(a).find(boss=>boss.id===id)
     requireRule(boss,'このボスは今の駅・季節・難しさでは登場しません。')
-    const team = 16 + currentParty(a,s).reduce((sum,key)=>sum+friendById[key].defense,0) + Number(a.config.age===3)*6
+    const team = 16 + currentParty(a,s).reduce((sum,key)=>sum+(friendEvolution(key,s)?.defense ?? 0),0) + Number(a.config.age===3)*6
     a.battle = { id,hp:boss.hp,team,maxTeam:team,shield:0,gauge:0,used:[],missionDone:false,paused:false,
       status:'fight',mission:chooseMission(a,s,now,sample,[],'ボス討伐') }
     a.battleTurn = a.turn
@@ -227,9 +226,9 @@ export function applyAction(previous: Save, action: Action, clock: Clock = { now
     if (b.hp === 0) {
       b.status = 'won'
       s.bosses[b.id] = add(s.bosses[b.id] ?? 0,1)
-      const earned = reward(a,`boss-${a.turn}`,300 + 50*(boss.difficulty-1),'ボスに勝利',true)
+      const earned = reward(a,`boss-${a.turn}`,cashRewards.boss.base + cashRewards.boss.perDifficulty*(boss.difficulty-1),'ボスに勝利',true)
       message = `しょうり！ ${earned ? `+${earned}円 · ` : ''}${chest(a,true)}をゲット！`
-      addCard(randomCard(boss.difficulty >= 4 ? 2 : 1),a)
+      addCard(randomCard(boss.difficulty >= 4 ? 2 : 1,a),a)
       if (boss.joins) recruit(boss.joins,a)
       trainParty(a,45+boss.difficulty*10,5)
       s.tickets = add(s.tickets,1)
@@ -263,8 +262,7 @@ export function applyAction(previous: Save, action: Action, clock: Clock = { now
       requireRule(parsed.success, parsed.error?.issues[0]?.message ?? '冒険設定を見直してください。')
       const config = parsed.data
       config.party = config.party.filter(id=>s.friends[id])
-      const month = Number(new Date(now+9*3_600_000).toISOString().slice(5,7))
-      const season = month >= 3 && month <= 5 ? 0 : month <= 8 && month >= 6 ? 1 : month <= 11 && month >= 9 ? 2 : 3
+      const season = japanSeason(now)
       const a:Adventure = {
         id:newId(), config, began:now, homeDue:cutoffFor(config,now), station:config.start,
         returnMode:config.mode==='home',returned:false,relaxed:false,moved:0,turn:0,goals:0,goal:null,goalDistance:0,goalDone:false,
@@ -365,7 +363,7 @@ export function applyAction(previous: Save, action: Action, clock: Clock = { now
       sound = 'bell'
       if (target === a.goal) {
         a.goals++
-        const base = 300 + Math.min(150,a.goalDistance*10) + (exact ? 50 : 0)
+        const base = cashRewards.goal.base + Math.min(cashRewards.goal.distanceMax,a.goalDistance*cashRewards.goal.distanceStep) + (exact ? cashRewards.goal.exact : 0)
         const amount = reward(a,`goal-${a.turn}`,base,exact ? 'ぴったりゴール！' : '目的地ゴール！',true)
         a.goal = null
         a.goalDone = true
@@ -440,7 +438,7 @@ export function applyAction(previous: Save, action: Action, clock: Clock = { now
       a.station = to
       a.returned = true
       if (!alreadyStamped) stamp(a,false)
-      const amount = reward(a,'home',50,'おうちにかえろう！')
+      const amount = reward(a,'home',cashRewards.finishHome,'おうちにかえろう！')
       log(a,'home','ラストミッション「おうちにかえろう！」達成')
       message = `おかえりなさい！ ${amount ? `+${amount}円` : ''}`
       sound = 'win'
@@ -488,10 +486,10 @@ export function applyAction(previous: Save, action: Action, clock: Clock = { now
           sound = 'win'
           break
         case 'card':
-          message = addCard(randomCard(e.pick % 5 === 0 ? 1 : 0),a)
+          message = addCard(randomCard(e.pick % 5 === 0 ? 1 : 0,a),a)
           break
         case 'friend':
-          message = recruit(randomFriend(e.pick % 5 === 0 ? 1 : 0),a)
+          message = recruit(randomFriend(e.pick % 5 === 0 ? 1 : 0,a),a)
           break
         case 'local':
         case 'seasonal':
@@ -537,7 +535,7 @@ export function applyAction(previous: Save, action: Action, clock: Clock = { now
       requireRule(e && !e.missionDone && !hasActiveBattle(a),'このミッションは達成済みかバトル中です。')
       e.missionDone = true
       const mission = e.mission
-      const amount = reward(a,`mission-${a.turn}`,mission.station ? 200 : mission.difficulty===1 ? 50 : mission.difficulty*50,
+      const amount = reward(a,`mission-${a.turn}`,mission.station ? cashRewards.localMission : cashRewards.mission[mission.difficulty],
         mission.title,true)
       trainParty(a,24 + mission.difficulty*10,3,true)
       funds(a,24+mission.difficulty*8)
@@ -545,7 +543,7 @@ export function applyAction(previous: Save, action: Action, clock: Clock = { now
       s.tokens = add(s.tokens,12)
       let bonus = ''
       if (a.turn===1 || sample(3)===0) bonus = ` ${chest(a)}もゲット！`
-      if (a.turn % 3 === 0) addCard(randomCard(a.turn % 6 === 0 ? 1 : 0),a)
+      if (a.turn % 3 === 0) addCard(randomCard(a.turn % 6 === 0 ? 1 : 0,a),a)
       if (['家族協力','ボス討伐','じゃんけん'].includes(mission.category)) a.effects.nuisance = 0
       log(a,'mission',mission.title,mission.id)
       message = `ミッションクリア！${amount ? ` +${amount}円。` : ''}${bonus}`
@@ -603,6 +601,7 @@ export function applyAction(previous: Save, action: Action, clock: Clock = { now
     case 'buyCard': {
       const card = cardById[action.id]
       requireRule(card && s.cards.length < HAND_LIMIT,'手持ちには10枚まで入れられます。')
+      requireRule(availableCards(locationContext(s.adventure),card.rarity).some(item=>item.id===card.id),'このカードは今の地域・季節では交換できません。')
       payShop(s.adventure,card.price)
       message = addCard(card.id,s.adventure)
       break
@@ -631,10 +630,10 @@ export function applyAction(previous: Save, action: Action, clock: Clock = { now
       s.treasure[item.id] = add(s.treasure[item.id] ?? 0,1)
       if (a) {
         log(a,'treasure',`${item.name}を発見！`,item.id)
-        reward(a,`chest-${newId()}`,[0,30,80,150][tier],'宝箱のごほうび',true)
+        reward(a,`chest-${newId()}`,cashRewards.chest[tier],'宝箱のごほうび',true)
         s.tokens = add(s.tokens,2*currentParty(a,s).filter(id=>friendById[id].attribute===4).length)
       }
-      const bonus = tier === 3 && sample(2)===0 ? recruit(randomFriend(2),a) : addCard(randomCard(tier),a,true)
+      const bonus = tier === 3 && sample(2)===0 ? recruit(randomFriend(2,a),a) : addCard(randomCard(tier,a),a,true)
       if (tier>0) s.tickets = add(s.tickets,1)
       message = `${item.name}を発見！ ${bonus}`
       sound = 'win'
@@ -646,8 +645,8 @@ export function applyAction(previous: Save, action: Action, clock: Clock = { now
       const key = action.pool==='cards' ? 'cardDraws' : 'friendDraws'
       const rarity = weighted(drawOdds(s[key]),random())
       s[key] = add(s[key],1)
-      message = `${rarityNames[rarity]}！ ${action.pool==='cards' ? addCard(randomCard(rarity),s.adventure,true) :
-        recruit(randomFriend(rarity),s.adventure)}`
+      message = `${rarityNames[rarity]}！ ${action.pool==='cards' ? addCard(randomCard(rarity,s.adventure),s.adventure,true) :
+        recruit(randomFriend(rarity,s.adventure),s.adventure)}`
       sound = 'win'
       break
     }
@@ -711,7 +710,7 @@ export function applyAction(previous: Save, action: Action, clock: Clock = { now
         break
       }
       requireRule(!b.paused,'バトルを再開してください。')
-      const party = currentParty(a,s).map(id=>friendById[id])
+      const party = currentParty(a,s).map(id=>({...friendById[id],...friendEvolution(id,s)!}))
       const weak = bossById[b.id].weak
       if (action.move==='dice') {
         const die = sample(6)+1

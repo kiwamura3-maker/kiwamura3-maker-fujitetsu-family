@@ -203,13 +203,13 @@ function GameShell({db,initial}:{db:IDBDatabase;initial:Save}) {
         <div className="side-bottom"><Icon name="shield" size={18}/><span>この端末に自動保存</span></div>
       </aside>
       <div className="workspace">
-        <header className="topbar no-print">
+        <header className={`topbar no-print ${active?'topbar--in-trip':''}`}>
           <button className="mobile-brand" type="button" onClick={()=>nav('home')} aria-label="ふじてつ！ ホーム">
             <img src={`${import.meta.env.BASE_URL}icon.svg`} alt="" width="38" height="38"/><strong>ふじてつ！</strong>
           </button>
           <div className="topbar-title"><Icon name="compass" size={19}/> {screen==='home'?'ぼうけんのホーム':[...mainTabs,...extraTabs].find(item=>item.screen===screen)?.label??'出発の設定'}</div>
           <div className="topbar-actions">
-            <span className="save-status"><span className={platform.online?'status-dot':'status-dot status-dot--offline'}/>
+            <span className="save-status" data-offline={!platform.online}><span className={platform.online?'status-dot':'status-dot status-dot--offline'}/>
               {platform.online?'端末に保存':'オフライン'}</span>
             {active?<Button icon="home" variant="mint" onClick={openReturn}>おうちへ</Button>:
               <button type="button" className="icon-button header-help" title="ホーム画面に追加" aria-label="インストールと設定" onClick={navParent}><Icon name="settings"/></button>}

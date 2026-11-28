@@ -193,7 +193,7 @@ export function BattlePanel({a}:{a:Adventure}) {
   if (battle.status==='lost') title = 'つぎの ぼうけんへ'
   return <section className={`panel battle-panel ${battle.status==='won'?'battle-panel--win':''}`}>
     <div className="phase-tag"><Icon name="bolt" size={15}/> ボスバトル</div>
-    <div className="battle-visual">
+    <div className="battle-visual" key={battle.hp} data-hit={battle.hp<boss.hp}>
       {boss.art===5 ? <Portrait index={5} name={boss.name}/> : boss.art===4 ? <Portrait index={6} name={boss.name}/> :
         <Creature kind={boss.art} color={boss.weak} stage={3} big/>}
       <div><span className="stars">{'★'.repeat(boss.difficulty)}</span><h2>{title}</h2><p>弱点 {attributes[boss.weak]} · <span>{boss.name}</span></p></div>
@@ -270,6 +270,7 @@ function TravelPanel({a}:{a:Adventure}) {
   const {save,send,nav,busy,notify} = useGame()
   const [early,setEarly] = useState('')
   const [gps,setGps] = useState(false)
+  const [limit,setLimit] = useState(12)
   const [matches,setMatches] = useState<{id:string;distance:number}[]>([])
   const options = useMemo(()=>travelOptions(a),[a])
   const path = a.path
@@ -315,7 +316,7 @@ function TravelPanel({a}:{a:Adventure}) {
     <p className="muted">乗る電車と、降りる駅を家族で決めよう。</p>
     {!options.length && <div className="notice notice--warning">移動範囲に行ける駅がありません。保護者が現在地や制限を見直せます。</div>}
     <div className="destination-list">
-      {options.map((option,index)=><div className="destination" key={option.station}>
+      {options.slice(0,limit).map((option,index)=><div className="destination" key={`${option.station}-${option.path[0].line}-${index}`}>
         <div className="destination-head">
           <span className="destination-mark"><Icon name="pin"/></span>
           <div><strong><StationText id={option.station} reading={save.profile.kana}/></strong>
@@ -325,6 +326,7 @@ function TravelPanel({a}:{a:Adventure}) {
         <details><summary>通る駅とのりかえ</summary><LegList path={option.path}/></details>
       </div>)}
     </div>
+    {options.length>limit && <Button onClick={()=>setLimit(current=>current+12)}>ほかの行き先を見る</Button>}
     <div className="button-row option-row">{options.length>1 && <Button icon="refresh" disabled={busy} onClick={()=>send({type:'routeLottery'})}>ルーレットで決める</Button>}<Button icon="map" onClick={()=>nav('map')}>マップをみる</Button></div>
   </section>
 }
@@ -335,7 +337,7 @@ function GoalPanel({a}:{a:Adventure}) {
   const options = possibleGoals(a,now).map(([station])=>stations[station])
   return <section className="panel phase-panel goal-panel">
     <div className="phase-tag"><Icon name="trophy" size={18}/> ゴール</div>
-    <div className="phase-art"><Portrait index={4} name="てつまる"/></div>
+    <div className="goal-family" aria-label="家族でゴール">{save.profile.members.map((member,index)=><Portrait key={index} index={index} image={member.image} name={member.name}/>)}</div>
     <h2><StationText id={a.station} reading={save.profile.kana}/>に ゴール！</h2>
     <p>記念カードと駅スタンプを アルバムにのこしたよ。</p>
     {options.length>0 && <Field name="つぎの目的地（任意）"><StationSelect value={id} onChange={setId} choices={options}/></Field>}
@@ -437,7 +439,8 @@ function SotetsuDiagram({active,where}:{active:string;where?:string}) {
 export function RouteMap() {
   const {save,nav} = useGame()
   const a = save.adventure
-  const [route,setRoute] = useState(()=>a?.path?.[0].line && a.path[0].line!==WALK?a.path[0].line:a?.config.lines[0]??'sotetsu-izumino')
+  const currentLine = a?.config.lines.find(line=>line in stations[a.station].lines)
+  const [route,setRoute] = useState(()=>a?.path?.[0].line && a.path[0].line!==WALK?a.path[0].line:currentLine??a?.config.lines[0]??'sotetsu-izumino')
   const data = lineById[route]
   const station = a?.station ?? save.last?.start ?? '湘南台'
   const target = a?.path?.at(-1)?.to

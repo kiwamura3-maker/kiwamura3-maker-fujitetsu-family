@@ -128,13 +128,15 @@ export function destinationOptions(from: string, moves: number, routeIds: string
       !current.seen.has(leg.to) && within[leg.to] !== undefined && canUse(leg, routes)) : []
     if (current.stops && (!candidates.length || current.stops === moves)) {
       const option = { station: current.at, path: current.path, stops: current.stops, shortened: current.stops < moves }
-      const prior = results.get(option.station)
+      const first = current.path[0]
+      const routeKey = JSON.stringify([option.station,first.to,first.line])
+      const prior = results.get(routeKey)
       if (!prior || prior.stops < option.stops ||
-          (prior.stops === option.stops && transferCount(option.path) < transferCount(prior.path))) results.set(option.station, option)
+          (prior.stops === option.stops && transferCount(option.path) < transferCount(prior.path))) results.set(routeKey, option)
     }
     for (const leg of candidates) {
       const stops = current.stops + Number(leg.line !== WALK)
-      const direction = current.direction || leg.to
+      const direction = current.direction || JSON.stringify([leg.to,leg.line])
       const key = JSON.stringify([direction, current.at, leg.to, leg.line, stops])
       const path = [...current.path, leg]
       const changes = transferCount(path)

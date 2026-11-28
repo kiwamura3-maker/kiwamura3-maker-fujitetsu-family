@@ -13,15 +13,16 @@ async function filesIn(base, relative = '') {
 
 const base = new URL('../dist/',import.meta.url).pathname
 const files = (await filesIn(base)).filter(path=> !['sw.js','_headers','_redirects'].includes(path)).sort()
-const hash = createHash('sha256')
+const hash = createHash('sha256').update(await readFile(new URL(import.meta.url)))
 for (const file of files) hash.update(file).update(await readFile(join(base,file)))
 const version = hash.digest('hex').slice(0,16)
 await writeFile(join(base,'sw.js'),`const prefix = 'fujitetsu-shell-'
 const key = prefix + '${version}'
 const assets = ${JSON.stringify(files.map(file => './' + file))}
 const scope = self.registration.scope
+const precached = new Set(assets.map(path => new URL(path, scope).href))
 self.addEventListener('install', event => {
-  event.waitUntil(caches.open(key).then(cache => cache.addAll(assets.map(path => new Request(new URL(path, scope), { cache: 'reload' })))))
+  event.waitUntil(caches.open(key).then(cache => cache.addAll([...precached].map(url => new Request(url, { cache: 'reload' })))))
 })
 self.addEventListener('message', event => {
   if (event.data === 'ACTIVATE_UPDATE') self.skipWaiting()
@@ -36,11 +37,14 @@ self.addEventListener('activate', event => {
 self.addEventListener('fetch', event => {
   const url = new URL(event.request.url)
   if (!url.href.startsWith(scope) || event.request.method !== 'GET') return
-  if (event.request.mode === 'navigate') {
-    event.respondWith(caches.open(key).then(cache => cache.match(new URL('index.html', scope))).then(response => response || fetch(event.request)))
-  } else {
-    event.respondWith(caches.open(key).then(cache => cache.match(event.request, { ignoreSearch: true })).then(response => response || fetch(event.request)))
-  }
+  const resource = event.request.mode === 'navigate' ? new URL('index.html', scope) : url
+  resource.search = ''
+  resource.hash = ''
+  if (!precached.has(resource.href)) return
+  // The same static module may be requested with or without an Origin header.
+  // Matching the precached URL also works with hosts that add Vary: Origin.
+  event.respondWith(caches.open(key).then(cache => cache.match(resource.href, { ignoreVary: true }))
+    .then(response => response || fetch(event.request)))
 })
 `)
 console.log(`PWA cache ${version} · ${files.length} files`)

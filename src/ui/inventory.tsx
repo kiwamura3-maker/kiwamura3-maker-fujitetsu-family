@@ -1,6 +1,7 @@
 import { useState } from 'react'
-import { attributes, bossById, cardById, cards, chestNames, friends, phases, properties, rarityNames,
+import { attributes, bossById, cardById, chestNames, friends, phases, properties, rarityNames,
   trainingItems, xpFor } from '../data/catalog'
+import { availableCards, availableFriends, japanSeason } from '../data/availability'
 import { stationName } from '../data/rail'
 import { eligibleBosses } from '../game'
 import { cardUnavailable, cashRoom, drawOdds, friendEvolution, minutesLeft, shoppingBalance, shoppingUnit } from '../rules'
@@ -17,13 +18,14 @@ export function Tabs<T extends string>({options,active,onChange,label}:{options:
 const itemTabs = [['hand','カード'],['shop','ショップ'],['chest','宝箱'],['draw','無料ガチャ']] as const
 
 export function ItemsView() {
-  const {save,busy,nav,send,parent,notify} = useGame()
+  const {save,busy,nav,send,parent,now} = useGame()
   const a = save.adventure
   const [tab,setTab] = useState<(typeof itemTabs)[number][0]>('hand')
   const [rarity,setRarity] = useState(-1)
   const [face,setFace] = useState(6)
   const [chestArt,setChestArt] = useState(false)
   const hand = [...new Set(save.cards)]
+  const location = {station:a?.station??save.last?.home??'藤沢',season:a?.season??japanSeason(now),weather:a?.config.weather??save.last?.weather??'any'}
   const money = shoppingBalance(a,save)
   const unit = shoppingUnit(a,save)
   function useCard(id:string) {
@@ -65,7 +67,7 @@ export function ItemsView() {
       <Field name="レア度で絞り込む"><select value={rarity} onChange={e=>setRarity(Number(e.target.value))}>
         <option value="-1">すべて</option>{rarityNames.map((name,index)=><option key={name} value={index}>{name}</option>)}</select></Field>
       <div className="inventory-grid">
-        {cards.filter(card=>rarity<0||card.rarity===rarity).map(card=><article className="inventory-card" key={card.id}>
+        {availableCards(location,rarity<0?undefined:rarity).map(card=><article className="inventory-card" key={card.id}>
           <CardArt id={card.id}/><div className="inventory-content"><span className={`rarity-pill rarity-${card.rarity}`}>{rarityNames[card.rarity]}</span>
             <h3>{card.name}</h3><p>{card.description}</p><Button variant="mint" disabled={busy||money<card.price||save.cards.length>=10}
               onClick={()=>parent({title:'カードと交換する',text:`${card.name}を ${card.price} ${unit}で手に入れます。`,label:'交換する',pin:false,run:()=>{void send({type:'buyCard',id:card.id})}})}>
@@ -96,13 +98,13 @@ export function ItemsView() {
           const count = pool==='cards'?save.cardDraws:save.friendDraws
           const chance = drawOdds(count)
           const label = pool==='cards'?'カードガチャ':'なかまガチャ'
-          const contents = pool==='cards'?cards:friends
+          const contents = pool==='cards'?availableCards(location):availableFriends(location)
           return <article className={`draw-card draw-card--${pool}`} key={pool}>
             <Icon name={pool==='cards'?'cards':'paw'} size={45}/><h3>{label}</h3><p>10回ごとにレア以上 · 現在 {count%10} / 10</p>
             <Button icon="ticket" variant="gold" disabled={busy||save.tickets<=0} onClick={()=>send({type:'draw',pool})}>1枚つかって ひく</Button>
             <details><summary>抽選の内容と次の確率</summary>
               <ul>{chance.map((rate,i)=><li key={i}>{rarityNames[i]} {rate}% ／ {contents.filter(item=>item.rarity===i).length}種類</li>)}</ul>
-              <p>同じレア度の候補は均等です。</p>
+              <p>同じレア度の候補は均等です。地域・季節・天気で候補が変わります。</p>
             </details>
           </article>
         })}</div>
@@ -112,7 +114,7 @@ export function ItemsView() {
 }
 
 export function PartyView() {
-  const {save,busy,nav,send,now,parent,notify} = useGame()
+  const {save,busy,nav,send,now,parent} = useGame()
   const a = save.adventure
   const owned = friends.filter(friend=>save.friends[friend.id])
   const [selected,setSelected] = useState(owned[0]?.id??'f1')
@@ -160,7 +162,7 @@ export function PartyView() {
           </div>
           <details className="detail-panel"><summary>進化・冒険の記録</summary>
             <p>第{evolved.stage}形態 · Lv.10 と Lv.30 で進化</p><p>{friend.forms.join(' → ')}</p>
-            {[4,5,14,21,22,29].includes(Number(friend.id.slice(1))) && <ul>{evolved.options.map(option=>
+            {evolved.options.length>0 && <ul>{evolved.options.map(option=>
               <li key={option.name}>{option.done?'達成':'未達成'} · {option.name}（{option.condition}）</li>)}</ul>}
             <p>{stationName(entry.station)}で出会った · {new Date(entry.joined).toLocaleDateString('ja-JP')} · 冒険 {entry.trips.length} 回</p>
           </details>
