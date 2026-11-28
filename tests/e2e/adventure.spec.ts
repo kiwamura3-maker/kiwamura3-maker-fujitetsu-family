@@ -11,7 +11,7 @@ async function arrive(page:Page) {
   await expect(page.getByRole('heading',{name:/に とうちゃく！/})).toBeVisible()
 }
 
-test('相鉄で出発、到着、報酬、支出、2個のサイコロ、帰宅、写真つきアルバムと復元',async({page})=>{
+test('相鉄で出発、到着、報酬、支出、2個のサイコロ、帰宅、写真つきアルバムと復元',async({page,browserName})=>{
   const exceptions:string[]=[]
   page.on('pageerror',error=>exceptions.push(error.message))
   await page.goto('/')
@@ -68,6 +68,10 @@ test('相鉄で出発、到着、報酬、支出、2個のサイコロ、帰宅�
   await expect(page.locator('.photo-grid img')).toHaveAttribute('src',/^data:image\/jpeg;base64,/)
   await page.reload()
   await expect(page.locator('.photo-grid img')).toHaveCount(1)
+  if (browserName==='chromium') {
+    const pdf = await page.pdf({format:'A4',printBackground:true})
+    expect(pdf.subarray(0,5).toString()).toBe('%PDF-')
+  }
   await page.locator('.mobile-nav').getByRole('button',{name:'せってい',exact:true}).click()
   await page.getByText('写真・家族画像を含める',{exact:true}).click()
   const [backup] = await Promise.all([

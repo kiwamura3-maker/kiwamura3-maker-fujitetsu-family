@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { attributes, bosses, cards, friends, properties, rarityNames, treasures, vehicles } from '../data/catalog'
 import { commonMissions, localMissions } from '../data/missions'
 import { hopCount, lineName, lines, routeDistance, stationFeatures, stationList, stationName, stations } from '../data/rail'
@@ -146,7 +147,7 @@ function PhotoEditor({a,album}:{a:Adventure;album?:string}) {
   const options = [...new Set([...journeySummary(a).visited,a.station])].map(id=>stations[id])
   return <div className="photo-editor">
     {a.photos.length>0&&<div className="photo-grid">{a.photos.map(photo=><figure key={photo.id}>
-      <img src={photo.src} alt={`${stationName(photo.station)}の記念写真`} loading="lazy"/>
+      <img src={photo.src} alt={`${stationName(photo.station)}の記念写真`}/>
       <figcaption>{stationName(photo.station)} <button className="text-button no-print" type="button" onClick={()=>parent({
         title:'この写真を削除',text:'この端末のアルバムから写真を削除します。',label:'写真を削除する',
         run:()=>{void send({type:'removePhoto',id:photo.id,album})}})}>削除</button></figcaption>
@@ -175,11 +176,32 @@ function AlbumDetail({a,ended}:{a:Adventure;ended?:number}) {
   const {send,busy,save} = useGame()
   const [note,setNote] = useState(a.note)
   const [limit,setLimit] = useState(45)
+  const [printing,setPrinting] = useState(false)
+  const page = useRef<HTMLElement>(null)
+  useEffect(()=>{
+    if (ended===undefined) return
+    let collapsed:HTMLDetailsElement[] = []
+    const prepare = () => {
+      flushSync(()=>setPrinting(true))
+      collapsed = Array.from(page.current?.querySelectorAll<HTMLDetailsElement>('.album-section details:not([open])')??[])
+      for (const detail of collapsed) detail.open = true
+    }
+    const reset = () => {
+      for (const detail of collapsed) detail.open = false
+      setPrinting(false)
+    }
+    window.addEventListener('beforeprint',prepare)
+    window.addEventListener('afterprint',reset)
+    return ()=>{
+      window.removeEventListener('beforeprint',prepare)
+      window.removeEventListener('afterprint',reset)
+    }
+  },[ended])
   const totals = walletTotals(a.ledger)
   const {stops,routes,visited} = journeySummary(a)
   const distances = a.journeys.map(j=>routeDistance(j.path))
   const km = distances.every(distance=>distance!==null)?distances.reduce((sum,distance)=>sum+(distance??0),0)/1000:null
-  return <article className="panel album-page">
+  return <article className="panel album-page" ref={page}>
     <header className="album-cover">
       <div><div className="eyebrow"><Icon name="album" size={17}/> {date(a.began)}</div><h2>{a.config.label}</h2>
         <p>{stationName(a.config.start)} 出発 · {stationName(a.config.home)} 帰宅駅{a.returned?'（帰着しました）':''}</p></div>
@@ -199,7 +221,7 @@ function AlbumDetail({a,ended}:{a:Adventure;ended?:number}) {
     </section>
     <section className="album-section">
       <SectionTitle icon="spark">できごと</SectionTitle>
-      <ul className="notebook-list">{a.journal.slice(0,limit).map((entry,index)=><li key={index}>
+      <ul className="notebook-list">{(printing?a.journal:a.journal.slice(0,limit)).map((entry,index)=><li key={index}>
         <span>{journalLabels[entry.kind]}</span><strong>{stationName(entry.station)}</strong>{entry.text}</li>)}</ul>
       {a.journal.length>limit&&<Button className="no-print" onClick={()=>setLimit(limit+45)}>つづきを表示</Button>}
     </section>

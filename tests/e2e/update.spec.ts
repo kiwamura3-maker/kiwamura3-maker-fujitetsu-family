@@ -46,10 +46,13 @@ test('更新を通知し、新しいキャッシュを有効化して冒険状�
     release=1
     await page.evaluate(async()=>{const registration=await navigator.serviceWorker.getRegistration();await registration?.update()})
     await expect(page.getByText('新しいバージョンが使えます。')).toBeVisible()
-    await page.getByRole('button',{name:'更新する',exact:true}).click()
-    await expect.poll(()=>page.evaluate(()=>caches.keys())).toContain(`fujitetsu-shell-${nextVersion}`)
+    await Promise.all([
+      page.waitForEvent('framenavigated',{predicate:frame=>frame===page.mainFrame()}),
+      page.getByRole('button',{name:'更新する',exact:true}).click(),
+    ])
     await expect(dice).toHaveText(recorded)
-    expect(await page.evaluate(()=>caches.keys())).not.toContain(`fujitetsu-shell-${version}`)
+    await expect.poll(()=>page.evaluate(async()=>(await caches.keys()).filter(key=>key.startsWith('fujitetsu-shell-'))))
+      .toEqual([`fujitetsu-shell-${nextVersion}`])
   } finally {
     server.closeAllConnections()
     server.close()

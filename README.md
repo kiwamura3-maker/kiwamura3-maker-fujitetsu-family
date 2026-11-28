@@ -23,7 +23,7 @@
 
 ## 開発
 
-Node.js 22.12 以降が必要です。
+Node.js 22.17 以降が必要です。
 
 ```sh
 npm ci
@@ -46,7 +46,8 @@ npm run test:e2e
 
 ## 公開と更新
 
-- Render 静的サイトで GitHub の `main` を接続します。Build Command は `npm ci --include=dev && npm run build`、Publish Directory は `dist`。Node は `NODE_VERSION=22.17.0`、Render 側の事前依存インストールを省く場合は `SKIP_INSTALL_DEPS=true`。自動デプロイを有効にします。
+- Render 静的サイトの接続元で Git Provider を選択し、GitHub の `main` を接続します。Build Command は `npm ci --include=dev && npm run build`、Publish Directory は `dist`。Node は `NODE_VERSION=22.17.0`、Render 側の事前依存インストールを省く場合は `SKIP_INSTALL_DEPS=true`。自動デプロイを有効にします。
+- Render を公開Git URLから作成した場合、Git Provider の認証付き接続に切り替えるまで、Render の Manual Deploy → Deploy latest commit で公開します。 [Render の公開手順](https://render.com/docs/deploys)
 - Cloudflare Pages に移す場合は同じビルドコマンドと出力先を使用します。`public/_headers` は Pages に配信する場合の設定です。
 - 更新版が用意されると画面に「更新する」が表示されます。更新により端末内の保存データは引き継がれます。
 - GitHub や公開先へ、個人の写真、バックアップ、APIキー、実際の冒険記録をコミットしないでください。

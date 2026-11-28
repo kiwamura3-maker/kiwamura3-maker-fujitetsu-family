@@ -3,7 +3,7 @@
 ## 公開構成
 
 - 公開版は [ふじてつ！](https://fujitetsu-family.onrender.com/) です。Render の新規静的サイト `fujitetsu-family` を使用します。
-- GitHub の専用リポジトリから `main` を自動デプロイします。
+- GitHub の専用リポジトリの `main` が公開ソースです。公開 Git URL で作成した Render サイトは、Git Provider の認証付き接続に切り替えるまで手動でデプロイします。 [Render の自動デプロイ](https://render.com/docs/deploys#automatic-deploys)
 - アプリは React・TypeScript・Vite で構築し、ビルド後は静的ファイルだけで動作します。冒険記録・設定・画像は IndexedDB、ゲームの実行ファイルは Service Worker のキャッシュに保存します。
 - 従来の HTML・ZIP・家族画像を作業領域と接続先 Google Drive で確認しましたが、取得できませんでした。今回の版は仕様と事業者資料を基に再構築しています。旧 iPhone プレビューでヘッダーだけ表示された現象の原因は、旧版の検証環境がないため特定していません。新しい版は HTTPS で配信し、JS ファイルを読み込めない場合や保存初期化に失敗した場合の案内を用意しました。
 
@@ -53,3 +53,4 @@
 - ブラウザの E2E は10件成功しました。Chromium / Pixel 7 と WebKit / iPhone 14 で各5件です。
 - キャッシュ試験で、Vary: Origin を返す配信環境でのオフライン再起動を修正しました。修正後の両エンジンで、通信なしの再読み込み、到着・ミッション報酬の保存、更新後の出目の引き継ぎを確認しました。
 - 公開サイトの HTTPS 応答と共有 Chrome での初期ゲーム画面の表示を確認しました。
+- Chromium で写真を保存したアルバムから PDF を生成できることを確認しました。
