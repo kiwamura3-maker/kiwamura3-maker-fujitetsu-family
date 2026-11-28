@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.playwright/
+playwright-report/
+test-results/
+.env*
+.wrangler/
+.DS_Store
+*.local
+*.backup.json
+/family-private/
+/.openai/
